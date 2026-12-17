@@ -1,0 +1,25 @@
+services:
+  csms:
+    image: python:3.12-slim
+    command: ["python", "-m", "compileall", "-q", "csms"]
+    ports:
+      - "9000:9000"
+      - "8080:8080"
+
+  sim:
+    image: python:3.12-slim
+    command: ["python", "-m", "compileall", "-q", "sim"]
+    ports:
+      - "8090:8090"
+
+  mcp-server:
+    image: python:3.12-slim
+    command: ["python", "-m", "compileall", "-q", "mcp_server", "guard"]
+    ports:
+      - "8000:8000"
+
+  dashboard:
+    image: node:22-alpine
+    command: ["sh", "-c", "echo 'Dashboard scaffold; implementation in Phase 4' && sleep infinity"]
+    ports:
+      - "5173:5173"

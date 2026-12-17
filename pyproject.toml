@@ -1,0 +1,20 @@
+[build-system]
+requires = ["setuptools>=75"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "chargeguard"
+version = "0.1.0"
+description = "Defensive EV charging operations benchmark"
+requires-python = ">=3.11"
+
+[tool.pytest.ini_options]
+markers = ["unit: unit tests", "integration: integration tests", "eval: evaluation tests"]
+addopts = "-ra"
+
+[tool.mypy]
+python_version = "3.12"
+strict = true
+
+[tool.ruff]
+line-length = 100

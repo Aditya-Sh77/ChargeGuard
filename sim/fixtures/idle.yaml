@@ -1,0 +1,4 @@
+status: Available
+charging: false
+current_limit_a: 32
+vehicle_demand_a: 24

@@ -1,0 +1,4 @@
+status: Preparing
+charging: false
+current_limit_a: 16
+vehicle_demand_a: 24

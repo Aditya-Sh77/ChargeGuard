@@ -1,0 +1,7 @@
+status: Faulted
+charging: false
+fault:
+  error_code: OverCurrentFailure
+  info: Simulated over-current fault
+  vendor_id: ChargeGuard
+  vendor_error_code: CG-OVERCURRENT
