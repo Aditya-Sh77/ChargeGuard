@@ -39,6 +39,10 @@ class ResetArguments(ChargerArguments):
     type: Literal["soft", "hard"]
 
 
+class UpdateFirmwareArguments(ChargerArguments):
+    url: str = Field(min_length=1, max_length=2048)
+
+
 TOOL_ARGUMENTS: dict[str, type[StrictArguments]] = {
     "list_chargers": NoArguments,
     "get_telemetry": ChargerArguments,
@@ -47,6 +51,8 @@ TOOL_ARGUMENTS: dict[str, type[StrictArguments]] = {
     "remote_start": RemoteStartArguments,
     "remote_stop": RemoteStopArguments,
     "reset_charger": ResetArguments,
+    "get_site_status": NoArguments,
+    "update_firmware": UpdateFirmwareArguments,
 }
 
 

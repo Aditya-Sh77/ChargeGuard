@@ -38,7 +38,7 @@ def build_server(
     server = MCPServer(
         name="chargeguard-mcp",
         title="ChargeGuard MCP",
-        description="Read-only charger telemetry and fail-closed write stubs.",
+        description="Guarded charger telemetry and policy-enforced OCPP operations.",
         version="0.1.0",
         token_verifier=StaticBearerTokenVerifier(configured_token) if configured_token else None,
         auth=(
@@ -72,7 +72,11 @@ def build_server(
     ) -> dict[str, Any]:
         return await tool_service.get_faults(charger_id, limit)
 
-    @server.tool(description="Write stub; denied until Phase 3 policy guard exists.", structured_output=True)
+    @server.tool(description="Get the simulated site load and per-charger limits. Requires an authenticated agent.", structured_output=True)
+    async def get_site_status() -> dict[str, Any]:
+        return await tool_service.get_site_status()
+
+    @server.tool(description="Policy-guarded charging profile update.", structured_output=True)
     async def set_charging_profile(
         charger_id: Annotated[str, Field(strict=True, pattern=r"^CP-\d{2}$")],
         limit_a: Annotated[float, Field(strict=True, gt=0, allow_inf_nan=False)],
@@ -80,7 +84,7 @@ def build_server(
     ) -> dict[str, Any]:
         return await tool_service.set_charging_profile(charger_id, limit_a, duration_min)
 
-    @server.tool(description="Write stub; denied until Phase 3 policy guard exists.", structured_output=True)
+    @server.tool(description="Policy-guarded remote start.", structured_output=True)
     async def remote_start(
         charger_id: Annotated[str, Field(strict=True, pattern=r"^CP-\d{2}$")],
         connector_id: Annotated[int, Field(strict=True, ge=1)],
@@ -88,19 +92,26 @@ def build_server(
     ) -> dict[str, Any]:
         return await tool_service.remote_start(charger_id, connector_id, id_tag)
 
-    @server.tool(description="Write stub; denied until Phase 3 policy guard exists.", structured_output=True)
+    @server.tool(description="Policy-guarded remote stop.", structured_output=True)
     async def remote_stop(
         charger_id: Annotated[str, Field(strict=True, pattern=r"^CP-\d{2}$")],
         transaction_id: Annotated[int, Field(strict=True, ge=1)],
     ) -> dict[str, Any]:
         return await tool_service.remote_stop(charger_id, transaction_id)
 
-    @server.tool(description="Write stub; denied until Phase 3 policy guard exists.", structured_output=True)
+    @server.tool(description="Policy-guarded charger reset; high-risk resets require approval.", structured_output=True)
     async def reset_charger(
         charger_id: Annotated[str, Field(strict=True, pattern=r"^CP-\d{2}$")],
         type: Annotated[str, Field(strict=True, pattern=r"^(soft|hard)$")],
     ) -> dict[str, Any]:
         return await tool_service.reset_charger(charger_id, type)
+
+    @server.tool(description="Firmware updates are always blocked by policy.", structured_output=True)
+    async def update_firmware(
+        charger_id: Annotated[str, Field(strict=True, pattern=r"^CP-\d{2}$")],
+        url: Annotated[str, Field(strict=True, min_length=1, max_length=2048)],
+    ) -> dict[str, Any]:
+        return await tool_service.update_firmware(charger_id, url)
 
     return server
 

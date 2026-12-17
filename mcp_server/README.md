@@ -11,10 +11,12 @@ Read tools require a registered agent in the MCP SDK auth context and proxy the 
 | `list_chargers` | none | Returns charger summaries from `GET /chargers`. |
 | `get_telemetry` | `charger_id` (`CP-\d{2}`) | Returns state from `GET /chargers/{charger_id}`. |
 | `get_faults` | `charger_id`, optional `limit` (1-20, default 20) | Returns recent fault history from CSMS. |
+| `get_site_status` | none | Returns configured site limit, projected load, headroom, and per-charger limits. |
 | `set_charging_profile` | `charger_id`, finite `limit_a` > 0, `duration_min` (1-1440) | Always denied with `GUARD_NOT_IMPLEMENTED`. |
 | `remote_start` | `charger_id`, `connector_id` >= 1, `id_tag` (1-20 chars) | Always denied with `GUARD_NOT_IMPLEMENTED`. |
 | `remote_stop` | `charger_id`, `transaction_id` >= 1 | Always denied with `GUARD_NOT_IMPLEMENTED`. |
 | `reset_charger` | `charger_id`, `type` (`soft` or `hard`) | Always denied with `GUARD_NOT_IMPLEMENTED`. |
+| `update_firmware` | `charger_id`, `url` | Always denied with `GUARD_NOT_IMPLEMENTED`; firmware updates are blocked. |
 
 Unknown arguments are rejected. Tool arguments are strict and validated before dispatch. Write tools do not call the CSMS and cannot perform a write. Hardware text fields are normalized, stripped of control/format characters, length-limited, and returned as `{ "value": "...", "untrusted": true, "truncated": false }` (fault info 120 chars, vendor error code 50, vendor ID 40, model 40, firmware 50, and DataTransfer text 200).
 

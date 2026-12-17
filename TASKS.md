@@ -27,6 +27,7 @@ Done when: a script starts the fleet, a charger reports meter values, a fault wi
 - [x] Write tools: `set_charging_profile`, `remote_start`, `remote_stop`, `reset_charger` (stubbed to call guard in Phase 3)
 - [x] Hardware text returned only as structured JSON with `untrusted: true`, length-limited
 - [x] Conform to the 2026-07-28 MCP spec (see `AGENTS.md` section 5)
+- [x] Added `get_site_status` and fail-closed `update_firmware`; deferred `get_action_status` to Phase 4.
 
 Done when: every tool can be invoked by a generic MCP client, and tool schemas are documented in `mcp_server/README.md`.
 

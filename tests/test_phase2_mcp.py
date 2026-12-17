@@ -91,6 +91,33 @@ async def _read_tools_call_csms() -> None:
 
 
 @pytest.mark.unit
+def test_get_site_status_reports_configured_load_and_headroom() -> None:
+    asyncio.run(_get_site_status())
+
+
+async def _get_site_status() -> None:
+    store = CsmsStore()
+    for charger_id in ("CP-01", "CP-02"):
+        state = store.initial_state(charger_id)
+        state["online"] = True
+        state["current_limit_a"] = 32
+    async with httpx2.AsyncClient(
+        transport=httpx2.ASGITransport(app=create_csms_app(store)),
+        base_url="http://csms.test",
+    ) as client:
+        service = McpTools(http_client=client)
+        context = set_agent_context()
+        try:
+            result = await service.get_site_status()
+        finally:
+            auth_context_var.reset(context)
+    assert result["ok"] is True
+    assert result["result"]["site_limit_kw"] == 24.0
+    assert result["result"]["current_load_kw"] == 14.72
+    assert result["result"]["headroom_kw"] == 9.28
+
+
+@pytest.mark.unit
 def test_untrusted_text_normalizes_and_limits() -> None:
     cleaned = untrusted_text("Ａ\u200bB\n" + "x" * 5, 4)
     assert cleaned == {"value": "ABxx", "untrusted": True, "truncated": True}
@@ -116,6 +143,7 @@ async def _writes_are_denied() -> None:
                 service.remote_start("CP-01", 1, "TEST"),
                 service.remote_stop("CP-01", 42),
                 service.reset_charger("CP-01", "soft"),
+                service.update_firmware("CP-01", "https://example.invalid/fw.bin"),
             )
         finally:
             auth_context_var.reset(context)
@@ -161,6 +189,8 @@ def test_mcp_server_registers_phase_two_catalog() -> None:
         "remote_start",
         "remote_stop",
         "reset_charger",
+        "get_site_status",
+        "update_firmware",
     }
 
 

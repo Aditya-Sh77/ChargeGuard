@@ -1,0 +1,4 @@
+agents:
+  dev-agent:
+    level: 3
+    token_env: MCP_DEV_TOKEN

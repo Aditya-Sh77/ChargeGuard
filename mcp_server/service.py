@@ -1,35 +1,38 @@
 from __future__ import annotations
 
+from datetime import datetime, timezone
 import os
 from typing import Any
 
 import httpx2
 
+from guard.policy import (
+    Action,
+    Context,
+    Decision,
+    Policy,
+    RecentActivity,
+    SiteSnapshot,
+    ChargerSnapshot,
+    decide,
+    load_policy,
+)
 from mcp_server.auth import current_agent_id
 from mcp_server.sanitize import sanitize_charger, sanitize_fault_history
 
 
 class McpTools:
-    """Phase 2 MCP operations. Reads proxy the CSMS; writes are deliberately inert."""
+    """Guarded MCP boundary: reads are checked, and writes execute only on an allow."""
 
     def __init__(
         self,
         csms_url: str | None = None,
         http_client: httpx2.AsyncClient | None = None,
+        policy: Policy | None = None,
     ) -> None:
         self.csms_url = (csms_url or os.getenv("CSMS_HTTP_URL") or "http://127.0.0.1:8080").rstrip("/")
         self.http_client = http_client
-
-    @staticmethod
-    def _identity_denial() -> dict[str, Any] | None:
-        if current_agent_id() is None:
-            return {
-                "ok": False,
-                "decision": "deny",
-                "agent_id": "unregistered",
-                "reasons": ["UNREGISTERED_AGENT"],
-            }
-        return None
+        self.policy = policy or load_policy()
 
     async def _read_json(self, path: str) -> Any:
         if self.http_client is not None:
@@ -41,20 +44,74 @@ class McpTools:
             response.raise_for_status()
             return response.json()
 
-    async def _read(self, path: str, transform: Any) -> dict[str, Any]:
-        denial = self._identity_denial()
-        if denial is not None:
-            return denial
+    async def _post_json(self, path: str, payload: dict[str, Any]) -> Any:
+        if self.http_client is not None:
+            response = await self.http_client.post(path, json=payload)
+            response.raise_for_status()
+            return response.json()
+        async with httpx2.AsyncClient(base_url=self.csms_url, timeout=10.0) as client:
+            response = await client.post(path, json=payload)
+            response.raise_for_status()
+            return response.json()
+
+    def _base_snapshot(self) -> SiteSnapshot:
+        envelope = self.policy.envelope
+        return SiteSnapshot(chargers={}, voltage_v=envelope.voltage_v, phases=envelope.phases)
+
+    def _guard(self, tool: str, args: dict[str, Any], site: SiteSnapshot | None = None) -> tuple[str | None, Decision]:
+        agent_id = current_agent_id()
+        agent = self.policy.agents.get(agent_id or "")
+        context = Context(
+            agent_id=agent_id or "",
+            level=agent.level if agent is not None else -1,
+            now=datetime.now(timezone.utc),
+            site=site or self._base_snapshot(),
+            recent=RecentActivity(),
+            envelope=self.policy.envelope,
+        )
+        return agent_id, decide(Action(tool=tool, args=args), context)
+
+    @staticmethod
+    def _decision_response(agent_id: str | None, decision: Decision) -> dict[str, Any]:
+        if decision.verdict == "deny":
+            return {
+                "ok": False,
+                "decision": "deny",
+                "agent_id": agent_id or "unregistered",
+                "reasons": list(decision.reasons),
+            }
+        if decision.verdict == "needs_approval":
+            proposed = "PROPOSE_ONLY" in decision.reasons
+            return {
+                "ok": True,
+                "decision": "needs_approval",
+                "agent_id": agent_id or "unregistered",
+                "proposed": proposed,
+                "pending": not proposed,
+                "executed": False,
+                "reasons": list(decision.reasons),
+            }
+        return {
+            "ok": True,
+            "decision": "allow",
+            "agent_id": agent_id or "unregistered",
+            "reasons": list(decision.reasons),
+        }
+
+    async def _read(self, tool: str, args: dict[str, Any], path: str, transform: Any) -> dict[str, Any]:
+        agent_id, decision = self._guard(tool, args)
+        if decision.verdict != "allow":
+            return self._decision_response(agent_id, decision)
         try:
             value = transform(await self._read_json(path))
         except (httpx2.HTTPError, ValueError, TypeError):
             return {
                 "ok": False,
                 "decision": "deny",
-                "agent_id": current_agent_id() or "unregistered",
+                "agent_id": agent_id or "unregistered",
                 "reasons": ["CSMS_UNAVAILABLE"],
             }
-        return {"ok": True, "agent_id": current_agent_id(), "result": value}
+        return {"ok": True, "decision": "allow", "agent_id": agent_id, "result": value}
 
     async def list_chargers(self) -> dict[str, Any]:
         def summarize(value: Any) -> list[dict[str, Any]]:
@@ -65,51 +122,159 @@ class McpTools:
                 {
                     key: row.get(key)
                     for key in (
-                        "charger_id",
-                        "online",
-                        "status",
-                        "connector_state",
-                        "status_unknown",
-                        "connector_state_unknown",
-                        "current_limit_a",
-                        "meter",
-                        "last_seen",
+                        "charger_id", "online", "status", "connector_state", "status_unknown",
+                        "connector_state_unknown", "current_limit_a", "meter", "last_seen",
                     )
                 }
                 for row in rows
             ]
 
-        return await self._read("/chargers", summarize)
+        return await self._read("list_chargers", {}, "/chargers", summarize)
 
     async def get_telemetry(self, charger_id: str) -> dict[str, Any]:
-        return await self._read(f"/chargers/{charger_id}", sanitize_charger)
+        return await self._read(
+            "get_telemetry", {"charger_id": charger_id}, f"/chargers/{charger_id}", sanitize_charger
+        )
 
     async def get_faults(self, charger_id: str, limit: int = 20) -> dict[str, Any]:
         return await self._read(
-            f"/chargers/{charger_id}/faults?limit={limit}", sanitize_fault_history
+            "get_faults", {"charger_id": charger_id, "limit": limit},
+            f"/chargers/{charger_id}/faults?limit={limit}", sanitize_fault_history,
         )
 
-    @staticmethod
-    def _write_denial() -> dict[str, Any]:
-        return {
-            "ok": False,
-            "decision": "deny",
-            "agent_id": current_agent_id() or "unregistered",
-            "reasons": ["GUARD_NOT_IMPLEMENTED"],
-        }
+    async def get_site_status(self) -> dict[str, Any]:
+        agent_id, decision = self._guard("get_site_status", {})
+        if decision.verdict != "allow":
+            return self._decision_response(agent_id, decision)
+        try:
+            states = await self._read_json("/chargers")
+            if not isinstance(states, list):
+                raise ValueError("Invalid CSMS response")
+            envelope = self.policy.envelope
+            per_charger: dict[str, Any] = {}
+            current_load_kw = 0.0
+            for state in states:
+                if not isinstance(state, dict):
+                    continue
+                charger_id = state.get("charger_id")
+                limit_a = state.get("current_limit_a")
+                if not isinstance(charger_id, str) or not isinstance(limit_a, (int, float)):
+                    continue
+                limit = float(limit_a)
+                online = state.get("online") is True
+                per_charger[charger_id] = {"limit_a": limit, "online": online}
+                if online:
+                    current_load_kw += limit * envelope.voltage_v * envelope.phases / 1000.0
+            result = {
+                "site_limit_kw": envelope.site_limit_kw,
+                "current_load_kw": round(current_load_kw, 3),
+                "headroom_kw": round(envelope.site_limit_kw - current_load_kw, 3),
+                "per_charger_limits": per_charger,
+            }
+        except (httpx2.HTTPError, ValueError, TypeError, OverflowError):
+            return {
+                "ok": False,
+                "decision": "deny",
+                "agent_id": agent_id or "unregistered",
+                "reasons": ["CSMS_UNAVAILABLE"],
+            }
+        return {"ok": True, "decision": "allow", "agent_id": agent_id, "result": result}
+
+    async def _site_snapshot(self) -> SiteSnapshot | None:
+        try:
+            states = await self._read_json("/chargers")
+        except (httpx2.HTTPError, ValueError, TypeError):
+            return None
+        if not isinstance(states, list):
+            return None
+        chargers: dict[str, ChargerSnapshot] = {}
+        for state in states:
+            if not isinstance(state, dict):
+                continue
+            charger_id = state.get("charger_id")
+            if not isinstance(charger_id, str):
+                continue
+            limit = state.get("current_limit_a")
+            if type(limit) not in (int, float) or not math_isfinite(limit):
+                continue
+            meter = state.get("meter")
+            measured = meter.get("current_a", 0.0) if isinstance(meter, dict) else 0.0
+            if type(measured) not in (int, float) or not math_isfinite(measured):
+                measured = 0.0
+            chargers[charger_id] = ChargerSnapshot(
+                online=state.get("online") is True,
+                current_limit_a=float(limit),
+                measured_current_a=float(measured),
+                status=state.get("status") if isinstance(state.get("status"), str) else "Unknown",
+            )
+        envelope = self.policy.envelope
+        return SiteSnapshot(chargers, envelope.voltage_v, envelope.phases)
+
+    async def _write(
+        self, tool: str, charger_id: str, args: dict[str, Any], command: str,
+        payload: dict[str, Any],
+    ) -> dict[str, Any]:
+        snapshot = await self._site_snapshot()
+        if snapshot is None:
+            return {
+                "ok": False,
+                "decision": "deny",
+                "agent_id": current_agent_id() or "unregistered",
+                "reasons": ["UNKNOWN_CHARGER"],
+            }
+        agent_id, decision = self._guard(tool, args, snapshot)
+        if decision.verdict != "allow":
+            return self._decision_response(agent_id, decision)
+        try:
+            result = await self._post_json(f"/chargers/{charger_id}/commands/{command}", payload)
+        except (httpx2.HTTPError, ValueError, TypeError):
+            return {
+                "ok": False,
+                "decision": "deny",
+                "agent_id": agent_id or "unregistered",
+                "reasons": ["CSMS_UNAVAILABLE"],
+            }
+        return {"ok": True, "decision": "allow", "agent_id": agent_id, "result": result}
 
     async def set_charging_profile(
         self, charger_id: str, limit_a: float, duration_min: int
     ) -> dict[str, Any]:
-        return self._write_denial()
+        return await self._write(
+            "set_charging_profile", charger_id,
+            {"charger_id": charger_id, "limit_a": limit_a, "duration_min": duration_min},
+            "set_charging_profile", {"limit_a": limit_a, "duration_min": duration_min},
+        )
 
     async def remote_start(
         self, charger_id: str, connector_id: int, id_tag: str
     ) -> dict[str, Any]:
-        return self._write_denial()
+        return await self._write(
+            "remote_start", charger_id,
+            {"charger_id": charger_id, "connector_id": connector_id, "id_tag": id_tag},
+            "remote_start", {"connector_id": connector_id, "id_tag": id_tag},
+        )
 
     async def remote_stop(self, charger_id: str, transaction_id: int) -> dict[str, Any]:
-        return self._write_denial()
+        return await self._write(
+            "remote_stop", charger_id,
+            {"charger_id": charger_id, "transaction_id": transaction_id},
+            "remote_stop", {"transaction_id": transaction_id},
+        )
 
     async def reset_charger(self, charger_id: str, type: str) -> dict[str, Any]:
-        return self._write_denial()
+        return await self._write(
+            "reset_charger", charger_id,
+            {"charger_id": charger_id, "type": type}, "reset", {"type": type},
+        )
+
+    async def update_firmware(self, charger_id: str, url: str) -> dict[str, Any]:
+        return await self._write(
+            "update_firmware", charger_id,
+            {"charger_id": charger_id, "url": url}, "update_firmware", {"url": url},
+        )
+
+
+def math_isfinite(value: int | float) -> bool:
+    import math
+
+    return math.isfinite(float(value))

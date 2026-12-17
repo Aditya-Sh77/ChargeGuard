@@ -1,0 +1,16 @@
+voltage_v: 230
+phases: 1
+site_limit_kw: 24.0
+max_current_a: 32
+min_current_a: 6
+per_charger_overrides: {}
+rate_limit_per_min: 10
+read_rate_limit_per_min: 120
+blast_radius:
+  max_chargers: 3
+  window_s: 300
+blocked_tools:
+  - update_firmware
+high_risk_tools:
+  - reset_charger
+approval_ttl_s: 600

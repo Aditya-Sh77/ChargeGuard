@@ -63,14 +63,23 @@ The user confirmed proceeding to Phase 1 and selected:
 - Added MCP tool documentation and generic-client verification instructions.
 
 ### Phase 2 validation
-- `make test`: 10 tests passed, including direct tools and a Streamable HTTP in-process client flow.
+- `make test`: 11 tests passed after the Phase 2 catalog revision and raw-frame assertion regression fix.
 - `make lint`: Ruff and mypy passed.
 - Manual live verification passed with the CSMS and fleet running: the MCP endpoint listed all 7 tools, returned five chargers and CP-01 telemetry, and denied `remote_stop` with `GUARD_NOT_IMPLEMENTED`.
 
 ### Phase 2 review and suggestions
+- Revision completed after review: added `get_site_status` and `update_firmware` to the Phase 2 catalog; `get_action_status` remains deferred to Phase 4.
 - Keep the MCP static dev token only for local verification; replace it with a deployer-managed verifier before production use.
 - Prefer the MCP SDK auth context over custom headers or tool arguments; this implementation follows that rule.
 - Review untrusted text rendering and strict argument validation again before adding guard execution in Phase 3.
+
+## Phase 3 request
+
+The user confirmed proceeding to the guard core. Decisions:
+- Keep the guard pure and synchronous; approvals remain out of scope until Phase 4.
+- Use the starter envelope and agent identities from the specification.
+- Wire all MCP write tools through the guard and remove the temporary `GUARD_NOT_IMPLEMENTED` bypass.
+- Phase 3 will add no approval execution or audit persistence; only deterministic decisions and tests.
 
 ### Suggestions and notes
 - Keep Docker/Compose optional until Phase 8; local process smoke tests are currently the reliable validation path.

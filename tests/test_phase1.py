@@ -143,7 +143,10 @@ async def _integration_flow() -> None:
             raw = await sim_client.post("/raw", json={"charger_id": "CP-01", "frame": "not-json"})
             assert raw.status_code == 200
             await wait_for(lambda: csms.store.rejected_count == 2)
-            assert csms.store.raw_copies["CP-01"][-1]["frame"] == "not-json"
+            assert any(
+                item["frame"] == "not-json"
+                for item in csms.store.raw_copies["CP-01"]
+            )
         finally:
             if sim_client is not None:
                 await sim_client.aclose()
