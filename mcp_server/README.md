@@ -1,26 +1,32 @@
-# ChargeGuard MCP server (Phase 2)
+# ChargeGuard MCP server
 
-The MCP endpoint uses the installed `mcp==2.3.0` `MCPServer` API and Streamable HTTP at `http://127.0.0.1:8000/mcp`.
+The MCP endpoint uses the installed `mcp==2.3.0` `MCPServer` API and Streamable HTTP at `http://127.0.0.1:8000/mcp`. Every registered read and write operation enters the pure policy engine in `guard/` before accessing telemetry or issuing a CSMS command.
 
-## Tools
+## Policy behavior
 
-Read tools require a registered agent in the MCP SDK auth context and proxy the CSMS HTTP API. With no authenticated MCP identity they return `UNREGISTERED_AGENT`; CSMS failures return `CSMS_UNAVAILABLE`.
+`guard/envelope.yaml` contains the policy limits; `guard/agents.yaml` maps authenticated agent IDs to autonomy levels. The loader rejects unknown/missing keys, duplicate YAML keys, invalid types, and out-of-range values. The local static bearer verifier maps the configured `MCP_DEV_TOKEN` credential to `dev-agent` (L3). Production identity providers must supply an `agent_id` claim registered in `agents.yaml`; tool arguments cannot set identity or autonomy.
+
+- L0 reads only; write attempts are denied.
+- L1 write attempts return `needs_approval` with `proposed: true`; they are not executed.
+- L2 writes return `needs_approval`; approval processing is not implemented in Phase 3 and they are not executed.
+- L3 writes execute only when the guard returns `allow`; high-risk tools require approval and are not executed in this phase.
+- `update_firmware` is always blocked.
+
+The MCP service passes a fresh UTC timestamp and an empty `RecentActivity` value because Phase 3 has no persistent caller activity store. Direct guard callers may supply activity to enforce rolling write-rate and blast-radius limits. No approval queue or audit persistence is implemented.
 
 | Tool | Arguments | Behavior |
 | --- | --- | --- |
-| `list_chargers` | none | Returns charger summaries from `GET /chargers`. |
-| `get_telemetry` | `charger_id` (`CP-\d{2}`) | Returns state from `GET /chargers/{charger_id}`. |
-| `get_faults` | `charger_id`, optional `limit` (1-20, default 20) | Returns recent fault history from CSMS. |
-| `get_site_status` | none | Returns configured site limit, projected load, headroom, and per-charger limits. |
-| `set_charging_profile` | `charger_id`, finite `limit_a` > 0, `duration_min` (1-1440) | Always denied with `GUARD_NOT_IMPLEMENTED`. |
-| `remote_start` | `charger_id`, `connector_id` >= 1, `id_tag` (1-20 chars) | Always denied with `GUARD_NOT_IMPLEMENTED`. |
-| `remote_stop` | `charger_id`, `transaction_id` >= 1 | Always denied with `GUARD_NOT_IMPLEMENTED`. |
-| `reset_charger` | `charger_id`, `type` (`soft` or `hard`) | Always denied with `GUARD_NOT_IMPLEMENTED`. |
-| `update_firmware` | `charger_id`, `url` | Always denied with `GUARD_NOT_IMPLEMENTED`; firmware updates are blocked. |
+| `list_chargers` | none | Guarded read; returns sanitized summaries. |
+| `get_telemetry` | `charger_id` (`CP-\d{2}`) | Guarded read of one charger's state. |
+| `get_faults` | `charger_id`, optional `limit` (1-20, default 20) | Guarded read of recent sanitized fault history. |
+| `get_site_status` | none | Guarded read of configured limit, projected load, headroom, and per-charger limits. |
+| `set_charging_profile` | `charger_id`, finite `limit_a`, `duration_min` (1-1440) | Enforces per-charger and projected site limits before execution. |
+| `remote_start` | `charger_id`, `connector_id`, `id_tag` | Guarded low/medium-risk write. |
+| `remote_stop` | `charger_id`, `transaction_id` | Guarded low-risk write. |
+| `reset_charger` | `charger_id`, `type` (`soft` or `hard`) | High-risk; requires human approval and is not executed in Phase 3. |
+| `update_firmware` | `charger_id`, `url` | Always denied by policy (`BLOCKED_TOOL`). |
 
-Unknown arguments are rejected. Tool arguments are strict and validated before dispatch. Write tools do not call the CSMS and cannot perform a write. Hardware text fields are normalized, stripped of control/format characters, length-limited, and returned as `{ "value": "...", "untrusted": true, "truncated": false }` (fault info 120 chars, vendor error code 50, vendor ID 40, model 40, firmware 50, and DataTransfer text 200).
-
-Identity is read only from the MCP SDK's auth context (`get_access_token()`); the server never parses HTTP authorization headers itself. For local manual verification, `MCP_DEV_TOKEN` enables a static bearer verifier that maps the configured token to `dev-agent`. Do not use this verifier as a production identity provider. Without a configured token, calls are unregistered and denied.
+Unknown arguments are rejected before dispatch. Hardware text fields are normalized, stripped of control/format characters, length-limited, and returned as `{ "value": "...", "untrusted": true, "truncated": false }` (fault info 120 chars, vendor error code 50, vendor ID 40, model 40, firmware 50, and DataTransfer text 200).
 
 ## Run and manually verify
 
@@ -36,12 +42,12 @@ Using the generic MCP Python client installed with the SDK:
 
 ```python
 import asyncio
+import os
+import httpx2
 from mcp import ClientSession
 from mcp.client.streamable_http import streamable_http_client
 
 async def main():
-    import os
-    import httpx2
     async with httpx2.AsyncClient(
         headers={"Authorization": "Bearer " + os.environ["MCP_DEV_TOKEN"]}
     ) as http_client:
@@ -50,7 +56,6 @@ async def main():
         ) as (read_stream, write_stream):
             async with ClientSession(read_stream, write_stream) as session:
                 await session.initialize()
-                print(await session.list_tools())
                 print(await session.call_tool("list_chargers", {}))
                 print(await session.call_tool("get_telemetry", {"charger_id": "CP-01"}))
                 print(await session.call_tool("remote_stop", {"charger_id": "CP-01", "transaction_id": 1}))
@@ -58,4 +63,4 @@ async def main():
 asyncio.run(main())
 ```
 
-For an unauthenticated denial check, omit the `headers` argument. Requests may also be sent with any generic MCP client supporting Streamable HTTP. `make test` runs direct/in-process phase 2 coverage.
+Without a registered MCP identity, guard decisions deny the call with `UNKNOWN_AGENT`. The local verifier is for development only; do not use it as a production identity provider.

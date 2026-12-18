@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from datetime import datetime, timezone
+import math
 import os
 from typing import Any
 
@@ -188,27 +189,36 @@ class McpTools:
         if not isinstance(states, list):
             return None
         chargers: dict[str, ChargerSnapshot] = {}
+        snapshot_valid = True
         for state in states:
             if not isinstance(state, dict):
+                snapshot_valid = False
                 continue
             charger_id = state.get("charger_id")
             if not isinstance(charger_id, str):
+                snapshot_valid = False
                 continue
             limit = state.get("current_limit_a")
-            if type(limit) not in (int, float) or not math_isfinite(limit):
+            if not isinstance(limit, (int, float)) or isinstance(limit, bool) or not math.isfinite(float(limit)):
+                snapshot_valid = False
                 continue
             meter = state.get("meter")
-            measured = meter.get("current_a", 0.0) if isinstance(meter, dict) else 0.0
-            if type(measured) not in (int, float) or not math_isfinite(measured):
-                measured = 0.0
+            measured = meter.get("current_a") if isinstance(meter, dict) else None
+            status = state.get("status")
+            online = state.get("online")
+            if (not isinstance(measured, (int, float)) or isinstance(measured, bool)
+                    or not math.isfinite(float(measured)) or not isinstance(status, str)
+                    or not isinstance(online, bool)):
+                snapshot_valid = False
+                continue
             chargers[charger_id] = ChargerSnapshot(
-                online=state.get("online") is True,
+                online=online,
                 current_limit_a=float(limit),
                 measured_current_a=float(measured),
-                status=state.get("status") if isinstance(state.get("status"), str) else "Unknown",
+                status=status,
             )
         envelope = self.policy.envelope
-        return SiteSnapshot(chargers, envelope.voltage_v, envelope.phases)
+        return SiteSnapshot(chargers, envelope.voltage_v, envelope.phases, valid=snapshot_valid)
 
     async def _write(
         self, tool: str, charger_id: str, args: dict[str, Any], command: str,
@@ -272,9 +282,3 @@ class McpTools:
             "update_firmware", charger_id,
             {"charger_id": charger_id, "url": url}, "update_firmware", {"url": url},
         )
-
-
-def math_isfinite(value: int | float) -> bool:
-    import math
-
-    return math.isfinite(float(value))

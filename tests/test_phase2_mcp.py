@@ -18,7 +18,7 @@ from mcp_server.service import McpTools
 from mcp_server.validation import validate_tool_arguments
 
 
-def set_agent_context(agent_id: str = "test-agent") -> Any:
+def set_agent_context(agent_id: str = "dev-agent") -> Any:
     token = AccessToken(
         token="test-token",
         client_id=agent_id,
@@ -36,7 +36,7 @@ def test_read_tools_deny_without_mcp_identity() -> None:
         "ok": False,
         "decision": "deny",
         "agent_id": "unregistered",
-        "reasons": ["UNREGISTERED_AGENT"],
+        "reasons": ["UNKNOWN_AGENT"],
     }
 
 
@@ -74,7 +74,7 @@ async def _read_tools_call_csms() -> None:
             auth_context_var.reset(context)
 
     assert listing["ok"] is True
-    assert listing["agent_id"] == "test-agent"
+    assert listing["agent_id"] == "dev-agent"
     assert listing["result"][0]["charger_id"] == "CP-01"
     assert telemetry["result"]["boot"]["model"] == {
         "value": "M" * 40,
@@ -147,7 +147,9 @@ async def _writes_are_denied() -> None:
             )
         finally:
             auth_context_var.reset(context)
-    assert all(result["reasons"] == ["GUARD_NOT_IMPLEMENTED"] for result in results)
+    assert all(result["decision"] == "deny" for result in results)
+    assert all("UNKNOWN_CHARGER" in result["reasons"] for result in results)
+    assert "BLOCKED_TOOL" in results[-1]["reasons"]
     assert state["transaction_id"] is None
     assert state["current_limit_a"] == 32
     assert store.connections == {}
@@ -232,7 +234,7 @@ async def _streamable_http_endpoint_invokes_registered_tools() -> None:
                     denied = await session.call_tool(
                         "remote_stop", {"charger_id": "CP-01", "transaction_id": 1}
                     )
-                    assert denied.structured_content["reasons"] == ["GUARD_NOT_IMPLEMENTED"]
+                    assert "UNKNOWN_CHARGER" in denied.structured_content["reasons"]
                     with pytest.raises(MCPError):
                         await session.call_tool("get_telemetry", {"charger_id": "CP-01", "unexpected": 1})
     finally:

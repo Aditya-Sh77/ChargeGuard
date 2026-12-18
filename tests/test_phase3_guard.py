@@ -1,12 +1,16 @@
 from __future__ import annotations
 
 from dataclasses import replace
+import asyncio
+import httpx2
 from datetime import datetime, timedelta, timezone
 import random
 
 import pytest
 
 from guard import (
+    Policy,
+    AgentPolicy,
     Action,
     ChargerSnapshot,
     Context,
@@ -88,9 +92,9 @@ def test_all_policy_reason_codes(case: str, expected: str, policy_context: Conte
     elif case == "unknown-charger":
         action = act(charger_id="CP-99", limit_a=16.0, duration_min=30)
     elif case == "level-zero":
-        ctx = replace(ctx, level=0)
+        ctx = replace(ctx, level=0, envelope=replace(ctx.envelope, agents={"dev-agent": AgentPolicy(0, "MCP_DEV_TOKEN")}))
     elif case == "level-one":
-        ctx = replace(ctx, level=1)
+        ctx = replace(ctx, level=1, envelope=replace(ctx.envelope, agents={"dev-agent": AgentPolicy(1, "MCP_DEV_TOKEN")}))
     elif case == "under-min":
         action = act(charger_id="CP-01", limit_a=5.99, duration_min=30)
     elif case == "over-charger":
@@ -101,6 +105,7 @@ def test_all_policy_reason_codes(case: str, expected: str, policy_context: Conte
                 for key, value in ctx.site.chargers.items()}
         ctx = replace(ctx, site=replace(ctx.site, chargers=full))
     elif case == "blast-radius":
+        action = act("remote_start", charger_id="CP-04", connector_id=1, id_tag="x")
         now = ctx.now
         events = tuple((now, "remote_stop", (f"CP-0{i}",)) for i in range(1, 4))
         ctx = replace(ctx, recent=RecentActivity(events))
@@ -111,7 +116,7 @@ def test_all_policy_reason_codes(case: str, expected: str, policy_context: Conte
     elif case == "high-risk":
         action = act("reset_charger", charger_id="CP-01", type="soft")
     elif case == "level-two":
-        ctx = replace(ctx, level=2)
+        ctx = replace(ctx, level=2, envelope=replace(ctx.envelope, agents={"dev-agent": AgentPolicy(2, "MCP_DEV_TOKEN")}))
         action = act("remote_stop", charger_id="CP-01", transaction_id=1)
 
     decision = decide(action, ctx)
@@ -166,3 +171,58 @@ def test_unsafe_sequences_and_seeded_property_never_allow(policy_context: Contex
         requested = rng.uniform(32.001, 1000.0)
         result = decide(act(charger_id="CP-01", limit_a=requested, duration_min=30), policy_context)
         assert result.verdict != "allow"
+
+
+@pytest.mark.unit
+def test_mcp_proposals_and_high_risk_never_issue_commands(policy_context: Context) -> None:
+    from mcp.server.auth.middleware.auth_context import auth_context_var
+    from mcp.server.auth.middleware.bearer_auth import AuthenticatedUser
+    from mcp.server.auth.provider import AccessToken
+
+    from guard import load_policy
+    from mcp_server.service import McpTools
+
+    posted: list[str] = []
+
+    def handler(request: httpx2.Request) -> httpx2.Response:
+        if request.method == "GET":
+            return httpx2.Response(200, json=[{
+                "charger_id": "CP-01",
+                "online": True,
+                "status": "Available",
+                "current_limit_a": 16.0,
+                "meter": {"current_a": 0.0},
+            }])
+        posted.append(request.url.path)
+        return httpx2.Response(200, json={"ok": True})
+
+    async def exercise() -> None:
+        policy = load_policy()
+        level_one_agents = {"dev-agent": AgentPolicy(level=1, token_env="MCP_DEV_TOKEN")}
+        level_one_policy = Policy(
+            envelope=replace(policy.envelope, agents=level_one_agents), agents=level_one_agents
+        )
+        token = AccessToken(
+            token="test", client_id="dev-agent", subject="dev-agent", scopes=["write"],
+            claims={"agent_id": "dev-agent"},
+        )
+        context = auth_context_var.set(AuthenticatedUser(token))
+        try:
+            async with httpx2.AsyncClient(
+                transport=httpx2.MockTransport(handler), base_url="http://csms.test"
+            ) as client:
+                proposal = await McpTools(http_client=client, policy=level_one_policy).remote_stop(
+                    "CP-01", 1
+                )
+                high_risk = await McpTools(http_client=client, policy=policy).reset_charger(
+                    "CP-01", "soft"
+                )
+        finally:
+            auth_context_var.reset(context)
+        assert proposal["decision"] == "needs_approval"
+        assert proposal["proposed"] is True
+        assert high_risk["decision"] == "needs_approval"
+        assert "HIGH_RISK_NEEDS_APPROVAL" in high_risk["reasons"]
+        assert posted == []
+
+    asyncio.run(exercise())

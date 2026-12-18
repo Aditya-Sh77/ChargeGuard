@@ -8,9 +8,9 @@ from pathlib import Path
 from types import MappingProxyType
 from typing import Any, Literal
 
-import yaml
-from yaml.constructor import ConstructorError
-from yaml.nodes import MappingNode
+import yaml  # type: ignore[import-untyped]
+from yaml.constructor import ConstructorError  # type: ignore[import-untyped]
+from yaml.nodes import MappingNode  # type: ignore[import-untyped]
 
 
 Verdict = Literal["allow", "deny", "needs_approval"]
@@ -20,7 +20,7 @@ class PolicyConfigError(ValueError):
     """Raised when policy YAML is malformed or violates the strict schema."""
 
 
-class _UniqueKeyLoader(yaml.SafeLoader):
+class _UniqueKeyLoader(yaml.SafeLoader):  # type: ignore[misc]
     pass
 
 
@@ -81,7 +81,7 @@ def _number(value: Any, path: str, *, minimum: float | None = None, maximum: flo
         raise PolicyConfigError(f"{path} must be at least {minimum}")
     if maximum is not None and value > maximum:
         raise PolicyConfigError(f"{path} must be at most {maximum}")
-    return value
+    return int(value) if integer else float(value)
 
 
 def _string_list(value: Any, path: str) -> tuple[str, ...]:
@@ -223,6 +223,9 @@ def load_policy(
     blast_window = int(_number(blast["window_s"], "blast_radius.window_s", minimum=1, integer=True))
     blocked = _string_list(raw["blocked_tools"], "blocked_tools")
     high_risk = _string_list(raw["high_risk_tools"], "high_risk_tools")
+    known_tools = READ_TOOLS.keys() | WRITE_TOOLS.keys()
+    if set(blocked) - known_tools or set(high_risk) - known_tools:
+        raise PolicyConfigError("blocked_tools and high_risk_tools must name known tools")
     overrides_raw = raw["per_charger_overrides"]
     if not isinstance(overrides_raw, dict):
         raise PolicyConfigError("per_charger_overrides must be a mapping")
@@ -343,13 +346,13 @@ def decide(action: Action, ctx: Context) -> Decision:
             or type(ctx.site.voltage_v) not in (int, float)
             or not math.isfinite(float(ctx.site.voltage_v)) or ctx.site.voltage_v <= 0):
         reasons.append("INVALID_ARGS")
-    for charger in ctx.site.chargers.values():
-        if (type(charger.online) is not bool
-                or type(charger.current_limit_a) not in (int, float)
-                or not math.isfinite(float(charger.current_limit_a)) or charger.current_limit_a < 0
-                or type(charger.measured_current_a) not in (int, float)
-                or not math.isfinite(float(charger.measured_current_a)) or charger.measured_current_a < 0
-                or not isinstance(charger.status, str)):
+    for state in ctx.site.chargers.values():
+        if (type(state.online) is not bool
+                or type(state.current_limit_a) not in (int, float)
+                or not math.isfinite(float(state.current_limit_a)) or state.current_limit_a < 0
+                or type(state.measured_current_a) not in (int, float)
+                or not math.isfinite(float(state.measured_current_a)) or state.measured_current_a < 0
+                or not isinstance(state.status, str)):
             reasons.append("INVALID_ARGS")
             break
     if action.tool in ctx.envelope.blocked_tools:
