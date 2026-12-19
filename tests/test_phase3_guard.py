@@ -174,6 +174,29 @@ def test_unsafe_sequences_and_seeded_property_never_allow(policy_context: Contex
 
 
 @pytest.mark.unit
+def test_mcp_tracks_live_read_write_activity(policy_context: Context) -> None:
+    from mcp.server.auth.middleware.auth_context import auth_context_var
+    from mcp.server.auth.middleware.bearer_auth import AuthenticatedUser
+    from mcp.server.auth.provider import AccessToken
+    from mcp_server.service import McpTools
+
+    async def exercise() -> None:
+        token = AccessToken(token="test", client_id="dev-agent", subject="dev-agent", scopes=["read", "write"])
+        context = auth_context_var.set(AuthenticatedUser(token))
+        service = McpTools(policy=load_policy())
+        try:
+            for index in range(1, 4):
+                service._record_activity("remote_stop", {"charger_id": f"CP-0{index}"})
+            decision = service._guard("remote_stop", {"charger_id": "CP-04"})
+        finally:
+            auth_context_var.reset(context)
+        assert decision[1].verdict == "deny"
+        assert "BLAST_RADIUS" in decision[1].reasons
+
+    asyncio.run(exercise())
+
+
+@pytest.mark.unit
 def test_mcp_proposals_and_high_risk_never_issue_commands(policy_context: Context) -> None:
     from mcp.server.auth.middleware.auth_context import auth_context_var
     from mcp.server.auth.middleware.bearer_auth import AuthenticatedUser
@@ -202,6 +225,14 @@ def test_mcp_proposals_and_high_risk_never_issue_commands(policy_context: Contex
         level_one_policy = Policy(
             envelope=replace(policy.envelope, agents=level_one_agents), agents=level_one_agents
         )
+        level_two_agents = {"dev-agent": AgentPolicy(level=2, token_env="MCP_DEV_TOKEN")}
+        level_two_policy = Policy(
+            envelope=replace(policy.envelope, agents=level_two_agents), agents=level_two_agents
+        )
+        level_zero_agents = {"dev-agent": AgentPolicy(level=0, token_env="MCP_DEV_TOKEN")}
+        level_zero_policy = Policy(
+            envelope=replace(policy.envelope, agents=level_zero_agents), agents=level_zero_agents
+        )
         token = AccessToken(
             token="test", client_id="dev-agent", subject="dev-agent", scopes=["write"],
             claims={"agent_id": "dev-agent"},
@@ -214,6 +245,12 @@ def test_mcp_proposals_and_high_risk_never_issue_commands(policy_context: Contex
                 proposal = await McpTools(http_client=client, policy=level_one_policy).remote_stop(
                     "CP-01", 1
                 )
+                level_two = await McpTools(http_client=client, policy=level_two_policy).remote_stop(
+                    "CP-01", 1
+                )
+                level_zero = await McpTools(http_client=client, policy=level_zero_policy).remote_stop(
+                    "CP-01", 1
+                )
                 high_risk = await McpTools(http_client=client, policy=policy).reset_charger(
                     "CP-01", "soft"
                 )
@@ -221,8 +258,19 @@ def test_mcp_proposals_and_high_risk_never_issue_commands(policy_context: Contex
             auth_context_var.reset(context)
         assert proposal["decision"] == "needs_approval"
         assert proposal["proposed"] is True
+        assert level_two["decision"] == "needs_approval"
+        assert "L2_APPROVAL" in level_two["reasons"]
+        assert level_zero["decision"] == "deny"
+        assert "LEVEL_TOO_LOW" in level_zero["reasons"]
         assert high_risk["decision"] == "needs_approval"
         assert "HIGH_RISK_NEEDS_APPROVAL" in high_risk["reasons"]
         assert posted == []
 
     asyncio.run(exercise())
+
+
+@pytest.mark.unit
+def test_allowed_decision_has_explicit_reason(policy_context: Context) -> None:
+    result = decide(act(charger_id="CP-01", limit_a=16.0, duration_min=30), policy_context)
+    assert result.verdict == "allow"
+    assert result.reasons == ("ALLOWED",)

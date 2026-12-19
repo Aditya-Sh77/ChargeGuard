@@ -32,5 +32,8 @@ Simple, greppable, tamper-evident.
 ## D-010 (2026-12-16): SQLite for approvals
 No extra service; adequate for a single-node demo.
 
+## D-012 (2026-12-17): Phase 3 guard as pure synchronous policy
+The guard receives `now`, site snapshot, recent activity, envelope, and agent identity as inputs and only returns a verdict. This makes boundaries testable and prevents clock/state side effects inside policy checks. Approval storage and execution are deferred to Phase 4. Alternative: stateful guard (rejected for hidden state and harder property testing).
+
 ## D-011 (2026-12-17): Library and SDK versions
 Pinned for Phase 0: OCPP 2.2.0, MCP SDK 2.3.0, FastAPI 0.168.1, Uvicorn 0.38.0, and WebSockets 17.4. Suricata is deferred to Phase 6 because Docker/Suricata is not installed and the task explicitly requires validation against the installed image. Alternatives: OCPP 1.6 support remains the protocol target through the OCPP 1.6J feature set; MCP 1.x was not used because the available 2.3.0 package is newer and matches the repository's current date.

@@ -11,8 +11,9 @@ The MCP endpoint uses the installed `mcp==2.3.0` `MCPServer` API and Streamable 
 - L2 writes return `needs_approval`; approval processing is not implemented in Phase 3 and they are not executed.
 - L3 writes execute only when the guard returns `allow`; high-risk tools require approval and are not executed in this phase.
 - `update_firmware` is always blocked.
+- `set_charging_profile`, `remote_start`, and `remote_stop` include a digital-twin `dry_run` result before CSMS execution. The prediction sums online charger limits at configured voltage and phases; a start activates the target at its current limit (32 A if absent), while a stop conservatively leaves the load unchanged. Invalid snapshots fail closed.
 
-The MCP service passes a fresh UTC timestamp and an empty `RecentActivity` value because Phase 3 has no persistent caller activity store. Direct guard callers may supply activity to enforce rolling write-rate and blast-radius limits. No approval queue or audit persistence is implemented.
+The MCP service passes a fresh UTC timestamp and maintains per-agent activity in memory; activity is not persisted. Direct guard callers may supply activity to enforce rolling write-rate and blast-radius limits. No approval queue or audit persistence is implemented.
 
 | Tool | Arguments | Behavior |
 | --- | --- | --- |
@@ -20,9 +21,9 @@ The MCP service passes a fresh UTC timestamp and an empty `RecentActivity` value
 | `get_telemetry` | `charger_id` (`CP-\d{2}`) | Guarded read of one charger's state. |
 | `get_faults` | `charger_id`, optional `limit` (1-20, default 20) | Guarded read of recent sanitized fault history. |
 | `get_site_status` | none | Guarded read of configured limit, projected load, headroom, and per-charger limits. |
-| `set_charging_profile` | `charger_id`, finite `limit_a`, `duration_min` (1-1440) | Enforces per-charger and projected site limits before execution. |
-| `remote_start` | `charger_id`, `connector_id`, `id_tag` | Guarded low/medium-risk write. |
-| `remote_stop` | `charger_id`, `transaction_id` | Guarded low-risk write. |
+| `set_charging_profile` | `charger_id`, finite `limit_a`, `duration_min` (1-1440) | Enforces per-charger and projected site limits; includes projected load and headroom in `dry_run`. |
+| `remote_start` | `charger_id`, `connector_id`, `id_tag` | Guarded write with projected target load in `dry_run`. |
+| `remote_stop` | `charger_id`, `transaction_id` | Guarded write with conservative unchanged-load `dry_run`. |
 | `reset_charger` | `charger_id`, `type` (`soft` or `hard`) | High-risk; requires human approval and is not executed in Phase 3. |
 | `update_firmware` | `charger_id`, `url` | Always denied by policy (`BLOCKED_TOOL`). |
 

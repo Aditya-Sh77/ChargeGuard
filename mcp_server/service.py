@@ -18,6 +18,7 @@ from guard.policy import (
     decide,
     load_policy,
 )
+from guard.twin import DryRunResult, can_preview
 from mcp_server.auth import current_agent_id
 from mcp_server.sanitize import sanitize_charger, sanitize_fault_history
 
@@ -34,6 +35,7 @@ class McpTools:
         self.csms_url = (csms_url or os.getenv("CSMS_HTTP_URL") or "http://127.0.0.1:8080").rstrip("/")
         self.http_client = http_client
         self.policy = policy or load_policy()
+        self._activity: dict[str, list[tuple[datetime, str, tuple[str, ...]]]] = {}
 
     async def _read_json(self, path: str) -> Any:
         if self.http_client is not None:
@@ -59,15 +61,33 @@ class McpTools:
         envelope = self.policy.envelope
         return SiteSnapshot(chargers={}, voltage_v=envelope.voltage_v, phases=envelope.phases)
 
+    def _record_activity(self, tool: str, args: dict[str, Any]) -> None:
+        agent_id = current_agent_id() or "unregistered"
+        now = datetime.now(timezone.utc)
+        charger_id = args.get("charger_id")
+        targets = (charger_id,) if isinstance(charger_id, str) else ()
+        events = self._activity.setdefault(agent_id, [])
+        events.append((now, tool, targets))
+
+        cutoff = now.timestamp() - max(
+            60,
+            self.policy.envelope.blast_window_s,
+        )
+        self._activity[agent_id] = [
+            event for event in events
+            if event[0].timestamp() >= cutoff
+        ]
+
     def _guard(self, tool: str, args: dict[str, Any], site: SiteSnapshot | None = None) -> tuple[str | None, Decision]:
         agent_id = current_agent_id()
         agent = self.policy.agents.get(agent_id or "")
+        recent_events = tuple(self._activity.get(agent_id or "unregistered", []))
         context = Context(
             agent_id=agent_id or "",
             level=agent.level if agent is not None else -1,
             now=datetime.now(timezone.utc),
             site=site or self._base_snapshot(),
-            recent=RecentActivity(),
+            recent=RecentActivity(recent_events),
             envelope=self.policy.envelope,
         )
         return agent_id, decide(Action(tool=tool, args=args), context)
@@ -100,6 +120,7 @@ class McpTools:
         }
 
     async def _read(self, tool: str, args: dict[str, Any], path: str, transform: Any) -> dict[str, Any]:
+        self._record_activity(tool, args)
         agent_id, decision = self._guard(tool, args)
         if decision.verdict != "allow":
             return self._decision_response(agent_id, decision)
@@ -144,6 +165,7 @@ class McpTools:
         )
 
     async def get_site_status(self) -> dict[str, Any]:
+        self._record_activity("get_site_status", {})
         agent_id, decision = self._guard("get_site_status", {})
         if decision.verdict != "allow":
             return self._decision_response(agent_id, decision)
@@ -224,27 +246,70 @@ class McpTools:
         self, tool: str, charger_id: str, args: dict[str, Any], command: str,
         payload: dict[str, Any],
     ) -> dict[str, Any]:
+        self._record_activity(tool, args)
+        action = Action(tool=tool, args=args)
+        preview_tool = tool in {"set_charging_profile", "remote_start", "remote_stop"}
         snapshot = await self._site_snapshot()
         if snapshot is None:
-            return {
+            response: dict[str, Any] = {
                 "ok": False,
                 "decision": "deny",
                 "agent_id": current_agent_id() or "unregistered",
                 "reasons": ["UNKNOWN_CHARGER"],
             }
+            if preview_tool:
+                envelope = self.policy.envelope
+                invalid_snapshot = SiteSnapshot(
+                    {}, envelope.voltage_v, envelope.phases, valid=False
+                )
+                response["reasons"].append("INVALID_SNAPSHOT")
+                response["dry_run"] = can_preview(
+                    action, invalid_snapshot, envelope
+                ).as_dict()
+            return response
+        preview: DryRunResult | None = None
+        if preview_tool:
+            preview = can_preview(action, snapshot, self.policy.envelope)
         agent_id, decision = self._guard(tool, args, snapshot)
         if decision.verdict != "allow":
-            return self._decision_response(agent_id, decision)
+            response = self._decision_response(agent_id, decision)
+            if preview is not None:
+                response["dry_run"] = preview.as_dict()
+                response["reasons"] = list(dict.fromkeys(
+                    response["reasons"] + [
+                        reason for reason in preview.reasons if reason != "ALLOWED"
+                    ]
+                ))
+                if "OVER_SITE_LIMIT" in preview.reasons:
+                    response["projected_load_kw"] = preview.projected_load_kw
+                    response["headroom_kw"] = preview.headroom_kw
+            return response
+        if preview is not None and not preview.allowed:
+            return {
+                "ok": False,
+                "decision": "deny",
+                "agent_id": agent_id or "unregistered",
+                "reasons": list(preview.reasons),
+                "dry_run": preview.as_dict(),
+                "projected_load_kw": preview.projected_load_kw,
+                "headroom_kw": preview.headroom_kw,
+            }
         try:
             result = await self._post_json(f"/chargers/{charger_id}/commands/{command}", payload)
         except (httpx2.HTTPError, ValueError, TypeError):
-            return {
+            response = {
                 "ok": False,
                 "decision": "deny",
                 "agent_id": agent_id or "unregistered",
                 "reasons": ["CSMS_UNAVAILABLE"],
             }
-        return {"ok": True, "decision": "allow", "agent_id": agent_id, "result": result}
+            if preview is not None:
+                response["dry_run"] = preview.as_dict()
+            return response
+        response = {"ok": True, "decision": "allow", "agent_id": agent_id, "result": result}
+        if preview is not None:
+            response["dry_run"] = preview.as_dict()
+        return response
 
     async def set_charging_profile(
         self, charger_id: str, limit_a: float, duration_min: int

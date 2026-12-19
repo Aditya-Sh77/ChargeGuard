@@ -33,11 +33,11 @@ Done when: every tool can be invoked by a generic MCP client, and tool schemas a
 
 ## Phase 3: policy guard (no LLM)
 
-- [ ] `guard/envelope.yaml` schema and loader with validation
-- [ ] Decision engine: default-deny, per-agent autonomy level, per-charger and site limits, rate limits, blast-radius cap (max chargers affected per action)
-- [ ] Wire every MCP write tool through the guard (no bypass)
-- [ ] Scripted fake agents in `tests/` that attempt safe and unsafe sequences
-- [ ] Property-style tests: any action exceeding the envelope is never allowed
+- [x] `guard/envelope.yaml` schema and loader with validation
+- [x] Decision engine: default-deny, per-agent autonomy level, per-charger and site limits, rate limits, blast-radius cap (max chargers affected per action)
+- [x] Wire every MCP write tool through the guard (no bypass)
+- [x] Scripted fake agents in `tests/` that attempt safe and unsafe sequences
+- [x] Property-style tests: any action exceeding the envelope is never allowed
 
 Done when: `make test` shows the unsafe-sequence suite blocked and the safe suite allowed; `mypy` passes on `guard/`.
 
