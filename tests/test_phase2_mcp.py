@@ -193,6 +193,7 @@ def test_mcp_server_registers_phase_two_catalog() -> None:
         "reset_charger",
         "get_site_status",
         "update_firmware",
+        "get_action_status",
     }
 
 

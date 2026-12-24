@@ -123,9 +123,38 @@ The user confirmed proceeding to Phase 2, selected Streamable HTTP on localhost,
 - The implementation will preserve the specification and add directly related project files.
 
 
+## Phase 4 backend choices
+
+The user selected SQLite plus a local human-only admin API, with guard revalidation at both approval and execution time. TTL remains the specification default of 600 seconds. One approver is sufficient for this demo. Approvals are invalidated on expiration or if the exact action hash or fresh guard context no longer permits execution.
+
+Implementation scope for the next backend step:
+- SQLite pending/approved/denied/expired state machine.
+- SHA-256 binding to canonical exact action arguments.
+- Fresh guard re-run before approval and execution.
+- Append-only JSONL audit hash chain.
+- Local admin API for approvals and audit/agent views.
+- MCP `get_action_status` may be added as read-only status lookup, but no approval tool is exposed.
+
+The implementation will stop after backend review, before the React dashboard.
+
 ## Phase 4 digital-twin slice
 
 - Added `guard/twin.py` with immutable dry-run results, worst-case projected site load, headroom, and fail-closed validation.
 - Wired profile changes, remote starts, and remote stops through the twin before any CSMS command; responses expose `dry_run` metadata. Over-limit actions are denied with `OVER_SITE_LIMIT`.
 - Remote starts include the target charger at its current limit (32 A when absent); remote stops retain the pre-action load conservatively.
 - Added dedicated calculation, invalid-snapshot, and MCP integration tests. No approvals, audit persistence, SQLite, or dashboard work was added.
+
+## Phase 4 backend completion
+
+- Added SQLite approval storage in `approval/store.py` with pending, approved, executed, failed, denied, and expired states.
+- Bound pending actions to canonical argument SHA-256 hashes and a 600-second default TTL.
+- Added approval and execution revalidation against a fresh CSMS snapshot and the pure guard.
+- Added append-only JSONL audit chaining and approval/execution audit events.
+- Added a localhost-only FastAPI admin API on port 8081 for approvals, audit, and agent views.
+- Added `get_action_status` to the MCP catalog; no approval or human-admin capability was added to MCP.
+- The React dashboard remains intentionally deferred for explicit review.
+
+### Phase 4 backend validation
+- `make test`: 40 tests passed.
+- `make lint`: Ruff passed; strict mypy passed across 23 source files.
+- SQLite lifecycle, action-hash mismatch, audit hash chain, and loopback-only admin API coverage were added.

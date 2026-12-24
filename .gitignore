@@ -6,6 +6,7 @@ __pycache__/
 .venv/
 .env
 data/audit/*
+data/approvals.db
 data/pcap/*
 agent/cache/*
 eval/results/*

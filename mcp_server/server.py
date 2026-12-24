@@ -76,6 +76,12 @@ def build_server(
     async def get_site_status() -> dict[str, Any]:
         return await tool_service.get_site_status()
 
+    @server.tool(description="Get the status of a pending approval. Requires an authenticated agent.", structured_output=True)
+    async def get_action_status(
+        approval_id: Annotated[str, Field(strict=True, pattern=r"^[0-9a-fA-F-]{36}$")],
+    ) -> dict[str, Any]:
+        return await tool_service.get_action_status(approval_id)
+
     @server.tool(description="Policy-guarded charging profile update.", structured_output=True)
     async def set_charging_profile(
         charger_id: Annotated[str, Field(strict=True, pattern=r"^CP-\d{2}$")],

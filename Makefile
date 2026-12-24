@@ -1,4 +1,4 @@
-.PHONY: setup up down test lint eval csms sim mcp
+.PHONY: setup up down test lint eval csms sim mcp admin
 
 setup:
 	python3 -m venv .venv
@@ -30,3 +30,6 @@ sim:
 
 mcp:
 	.venv/bin/python -m mcp_server
+
+admin:
+	.venv/bin/python -c "from approval.admin import main; main()"

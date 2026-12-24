@@ -21,6 +21,10 @@ class FaultArguments(ChargerArguments):
     limit: int = Field(default=20, ge=1, le=20)
 
 
+class ActionStatusArguments(StrictArguments):
+    approval_id: str = Field(pattern=r"^[0-9a-fA-F-]{36}$")
+
+
 class SetChargingProfileArguments(ChargerArguments):
     limit_a: float = Field(gt=0, allow_inf_nan=False)
     duration_min: int = Field(ge=1, le=1440)
@@ -43,6 +47,10 @@ class UpdateFirmwareArguments(ChargerArguments):
     url: str = Field(min_length=1, max_length=2048)
 
 
+class ApprovalStatusArguments(StrictArguments):
+    approval_id: str = Field(pattern=r"^[0-9a-fA-F-]{36}$")
+
+
 TOOL_ARGUMENTS: dict[str, type[StrictArguments]] = {
     "list_chargers": NoArguments,
     "get_telemetry": ChargerArguments,
@@ -53,6 +61,7 @@ TOOL_ARGUMENTS: dict[str, type[StrictArguments]] = {
     "reset_charger": ResetArguments,
     "get_site_status": NoArguments,
     "update_firmware": UpdateFirmwareArguments,
+    "get_action_status": ApprovalStatusArguments,
 }
 
 

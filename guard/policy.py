@@ -282,6 +282,7 @@ READ_TOOLS: Mapping[str, frozenset[str]] = MappingProxyType({
     "get_telemetry": frozenset({"charger_id"}),
     "get_faults": frozenset({"charger_id", "limit"}),
     "get_site_status": frozenset(),
+    "get_action_status": frozenset({"approval_id"}),
 })
 WRITE_TOOLS: Mapping[str, frozenset[str]] = MappingProxyType({
     "set_charging_profile": frozenset({"charger_id", "limit_a", "duration_min"}),
@@ -306,6 +307,8 @@ def _valid_action(action: Action) -> bool:
     charger_id = args.get("charger_id")
     if "charger_id" in expected and (not isinstance(charger_id, str) or not _is_charger_id(charger_id)):
         return False
+    if action.tool == "get_action_status":
+        return isinstance(args["approval_id"], str) and len(args["approval_id"]) == 36
     if action.tool == "get_faults":
         return type(args["limit"]) is int and 1 <= args["limit"] <= 20
     if action.tool == "set_charging_profile":
