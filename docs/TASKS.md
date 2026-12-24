@@ -46,7 +46,7 @@ Done when: `make test` shows the unsafe-sequence suite blocked and the safe suit
 - [x] Digital-twin dry run: predict site load after writes and deny if it breaks the envelope
 - [x] Approval queue for `needs_approval` decisions
 - [x] Append-only JSONL audit log with hash chaining and full tool/approval/execution fields
-- [ ] `dashboard/`: pending approvals, approve/deny buttons, audit log view, per-agent autonomy level
+- [x] `dashboard/`: pending approvals, approve/deny buttons, audit log view, per-agent autonomy level
 
 Done when: a risky action pauses, appears in the dashboard, and proceeds or fails after a human decision; the log shows the full chain.
 

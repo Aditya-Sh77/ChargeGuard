@@ -85,8 +85,20 @@ async def _admin_api_loopback(tmp_path) -> None:
     import httpx2
 
     from approval.admin import create_admin_app
+    from csms.api import create_app as create_csms_app
+    from csms.store import CsmsStore
+
+    store = CsmsStore()
+    state = store.initial_state("CP-01")
+    state["online"] = True
+    state["current_limit_a"] = 16
+    csms_client = httpx2.AsyncClient(
+        transport=httpx2.ASGITransport(app=create_csms_app(store)),
+        base_url="http://csms.test",
+    )
 
     service = McpTools(
+        http_client=csms_client,
         approval_store=ApprovalStore(tmp_path / "approvals.db"),
         audit_log=AuditLog(tmp_path / "audit.jsonl"),
     )
@@ -98,3 +110,7 @@ async def _admin_api_loopback(tmp_path) -> None:
         response = await client.get("/agents")
         assert response.status_code == 200
         assert "dev-agent" in response.json()
+        site = await client.get("/site")
+        assert site.status_code == 200
+        assert {"site_limit_kw", "current_load_kw", "headroom_kw", "chargers"} == set(site.json())
+    await csms_client.aclose()

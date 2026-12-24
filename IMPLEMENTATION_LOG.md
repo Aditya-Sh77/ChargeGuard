@@ -166,7 +166,8 @@ The implementation will stop after backend review, before the React dashboard.
 - Added a 5-second auto-refresh, pending list, responsive approval table, side drawer for action details, and local-only Approve/Deny controls.
 - Vite proxies `/api` to the localhost admin API on port 8081, avoiding cross-origin configuration.
 - `npm run build` passed.
-- Remaining Phase 4 UI surfaces (Audit, Agents, and Site) are not yet implemented.
+- Completed navigation and pages for Approvals, Audit, Agents, and Site.
+- Added the local admin `/site` endpoint for live fleet capacity and per-charger status.
 
 ### Approvals dashboard smoke verification
 - The local admin API responded successfully on `127.0.0.1:8081`.

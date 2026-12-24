@@ -68,6 +68,40 @@ def create_admin_app(tools: McpTools | None = None) -> FastAPI:
     async def agents() -> dict[str, Any]:
         return {agent_id: {"level": policy.level} for agent_id, policy in service.policy.agents.items()}
 
+    @app.get("/site")
+    async def site() -> dict[str, Any]:
+        states = await service._read_json("/chargers")
+        if not isinstance(states, list):
+            raise HTTPException(status_code=502, detail="invalid CSMS response")
+        envelope = service.policy.envelope
+        chargers: list[dict[str, Any]] = []
+        current_load_kw = 0.0
+        for state in states:
+            if not isinstance(state, dict):
+                continue
+            charger_id = state.get("charger_id")
+            limit = state.get("current_limit_a")
+            online = state.get("online") is True
+            try:
+                limit_value = float(limit) if limit is not None else 0.0
+            except (TypeError, ValueError):
+                limit_value = 0.0
+            if online:
+                current_load_kw += limit_value * envelope.voltage_v * envelope.phases / 1000.0
+            chargers.append({
+                "charger_id": charger_id,
+                "online": online,
+                "status": state.get("status", "Unknown"),
+                "connector_state": state.get("connector_state", "Unknown"),
+                "current_limit_a": limit_value,
+            })
+        return {
+            "site_limit_kw": envelope.site_limit_kw,
+            "current_load_kw": round(current_load_kw, 3),
+            "headroom_kw": round(envelope.site_limit_kw - current_load_kw, 3),
+            "chargers": chargers,
+        }
+
     return app
 
 
