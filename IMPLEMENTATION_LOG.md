@@ -158,3 +158,18 @@ The implementation will stop after backend review, before the React dashboard.
 - `make test`: 40 tests passed.
 - `make lint`: Ruff passed; strict mypy passed across 23 source files.
 - SQLite lifecycle, action-hash mismatch, audit hash chain, and loopback-only admin API coverage were added.
+
+## Phase 4 Approvals dashboard
+
+- Scaffolded `dashboard/` with Vite 8.4.6, React 19.3.1, TypeScript 7.1.2, and Tailwind CSS 4.3.5.
+- Implemented the pending approvals page only.
+- Added a 5-second auto-refresh, pending list, responsive approval table, side drawer for action details, and local-only Approve/Deny controls.
+- Vite proxies `/api` to the localhost admin API on port 8081, avoiding cross-origin configuration.
+- `npm run build` passed.
+- Remaining Phase 4 UI surfaces (Audit, Agents, and Site) are not yet implemented.
+
+### Approvals dashboard smoke verification
+- The local admin API responded successfully on `127.0.0.1:8081`.
+- The Vite dashboard started successfully on `127.0.0.1:5173`.
+- The dashboard proxy returned `/api/agents` successfully.
+- No external network or browser automation was used for this local verification.

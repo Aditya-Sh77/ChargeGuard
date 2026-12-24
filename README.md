@@ -43,6 +43,17 @@ make mcp
 
 The MCP endpoint is `http://127.0.0.1:8000/mcp`. Start the fleet first if you want live read-tool data. Use `mcp_server/README.md` for generic MCP client verification and tool details.
 
+## Phase 4: admin API and approvals dashboard
+
+Start the local admin API and dashboard in separate terminals:
+
+```bash
+make admin
+make dashboard
+```
+
+The admin API listens only on `127.0.0.1:8081`. The dashboard listens on `127.0.0.1:5173` and proxies `/api` requests to the admin API. The dashboard currently contains the pending approvals list and side-drawer detail view; Audit, Agents, and Site pages remain separate follow-up work.
+
 ## Repository setup
 
 The remaining service directories are reserved for later phases. Docker Compose is optional and is not required to run the simulator or CSMS locally.
